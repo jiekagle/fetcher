@@ -20,6 +20,7 @@ import (
 const upstreamAPI = "https://proxy.scdn.io/api/get_proxy.php"
 
 var validProtocols = map[string]bool{
+	"all":    true,
 	"http":   true,
 	"https":  true,
 	"socks4": true,
@@ -117,7 +118,7 @@ func fetchProxies(protocol, country string, count int) ([]string, error) {
 	q.Set("protocol", protocol)
 	q.Set("count", strconv.Itoa(count))
 	if country != "" {
-		q.Set("country", country)
+		q.Set("country_code", country)
 	}
 	u := upstreamAPI + "?" + q.Encode()
 
@@ -252,8 +253,8 @@ func handleFetch(w http.ResponseWriter, r *http.Request) {
 	if count < 1 {
 		count = 1
 	}
-	if count > 500 {
-		count = 500
+	if count > 20 {
+		count = 20
 	}
 	country := strings.ToUpper(strings.TrimSpace(req.Country))
 	if country == "ANY" || country == "" {
@@ -276,11 +277,7 @@ func handleFetch(w http.ResponseWriter, r *http.Request) {
 		}
 		lines = append(lines, protocol+"://"+p)
 	}
-	note := ""
-	if country != "" {
-		note = "注意：country 参数在 proxy.scdn.io 官方文档里没有列出，已原样传给上游，但无法验证它是否真的按国家筛选，请自行核对返回的 IP 归属。"
-	}
-	writeJSON(w, fetchResp{OK: true, Lines: lines, Count: len(lines), Note: note})
+	writeJSON(w, fetchResp{OK: true, Lines: lines, Count: len(lines)})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -300,7 +297,7 @@ func main() {
 	mux.HandleFunc("/api/fetch", handleFetch)
 
 	addr := "0.0.0.0:" + cfg.port
-	log.Printf("proxy-fetcher listening on %s", addr)
+	log.Printf("fetcher listening on %s", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatal(err)
 	}
@@ -401,14 +398,15 @@ textarea{width:100%;box-sizing:border-box;min-height:220px;padding:12px;border:1
 </div>
 <div class="field"><label>协议</label>
 <select id="protocol">
+<option value="all">任意</option>
 <option value="http">HTTP</option>
 <option value="https">HTTPS</option>
 <option value="socks5">SOCKS5</option>
 <option value="socks4">SOCKS4</option>
 </select>
 </div>
-<div class="field"><label>数量（1-500）</label>
-<input id="count" type="number" min="1" max="500" value="10">
+<div class="field"><label>数量（1-20）</label>
+<input id="count" type="number" min="1" max="20" value="10">
 </div>
 <button id="fetchBtn">获取代理</button>
 </div>
