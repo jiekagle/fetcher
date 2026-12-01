@@ -495,13 +495,12 @@ const loginHTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 - 代理池</title>
+<title>登录</title>
 <style>
 body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:linear-gradient(160deg,#e7f4ea,#f6faf6 60%,#eef7f0);color:#1e3a2f;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
 .card{background:#fff;padding:36px 32px;border-radius:20px;width:320px;box-shadow:0 12px 40px rgba(46,125,80,.14)}
-h1{font-size:22px;margin:0 0 6px;text-align:center;color:#1d7a4c}
-p.sub{text-align:center;color:#7a9a86;font-size:13px;margin:0 0 20px}
 label{display:block;font-size:13px;margin:14px 0 5px;color:#5b7d68}
+label:first-child{margin-top:0}
 input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #cfe3d4;border-radius:10px;background:#f7fbf8;font-size:15px;color:#1e3a2f}
 input:focus{outline:2px solid #9ed0ae;border-color:#7cc194}
 button{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:#2f9e6e;color:#fff;font-size:15px;cursor:pointer}
@@ -511,8 +510,6 @@ button:hover{background:#27875e}
 </head>
 <body>
 <div class="card">
-<h1>代理池</h1>
-<p class="sub">免费代理服务器列表</p>
 <!--ERROR-->
 <form method="post" action="/login">
 <label>用户名</label>
