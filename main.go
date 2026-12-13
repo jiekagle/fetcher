@@ -118,6 +118,98 @@ func (s *sessionStore) revoke(token string) {
 	s.mu.Unlock()
 }
 
+// ---- login rate limiting (in-memory, stdlib only) ----
+
+// 同一 IP 在 15 分钟内连续登录失败 5 次后锁定 15 分钟，
+// 防止针对默认密码 / 弱密码的反复试密码。成功登录会清零计数。
+const (
+	loginMaxAttempts    = 5
+	loginAttemptWindow  = 15 * time.Minute
+	loginLockoutMinutes = 15 * time.Minute
+)
+
+type loginAttempt struct {
+	count        int
+	firstSeen    time.Time
+	blockedUntil time.Time
+}
+
+type loginLimiter struct {
+	mu       sync.Mutex
+	attempts map[string]*loginAttempt
+}
+
+func newLoginLimiter() *loginLimiter {
+	return &loginLimiter{attempts: make(map[string]*loginAttempt)}
+}
+
+var loginAttempts = newLoginLimiter()
+
+// cleanupLocked 删除已过期且未被锁定的旧记录，避免 map 无限增长。
+func (l *loginLimiter) cleanupLocked(now time.Time) {
+	for ip, a := range l.attempts {
+		if now.After(a.blockedUntil) && now.Sub(a.firstSeen) > loginAttemptWindow {
+			delete(l.attempts, ip)
+		}
+	}
+}
+
+func (l *loginLimiter) allow(ip string) bool {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cleanupLocked(now)
+	a, ok := l.attempts[ip]
+	if !ok {
+		return true
+	}
+	if now.Before(a.blockedUntil) {
+		return false
+	}
+	if a.count >= loginMaxAttempts && now.Sub(a.firstSeen) <= loginAttemptWindow {
+		a.blockedUntil = now.Add(loginLockoutMinutes)
+		return false
+	}
+	return true
+}
+
+func (l *loginLimiter) recordFailure(ip string) {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cleanupLocked(now)
+	a, ok := l.attempts[ip]
+	if !ok || now.Sub(a.firstSeen) > loginAttemptWindow {
+		a = &loginAttempt{firstSeen: now}
+		l.attempts[ip] = a
+	}
+	a.count++
+	if a.count >= loginMaxAttempts {
+		a.blockedUntil = now.Add(loginLockoutMinutes)
+	}
+}
+
+func (l *loginLimiter) reset(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.attempts, ip)
+}
+
+// clientIP 优先取 X-Forwarded-For 的第一项（部署在反代后时
+// RemoteAddr 只是反代地址），否则取 RemoteAddr 的 host 部分。
+func clientIP(r *http.Request) string {
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		if ip := strings.TrimSpace(strings.Split(fwd, ",")[0]); ip != "" {
+			return ip
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
 // ---- upstream proxy API ----
 
 type upstreamResp struct {
@@ -314,18 +406,26 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user := r.FormValue("username")
 	pass := r.FormValue("password")
+	ip := clientIP(r)
+	if !loginAttempts.allow(ip) {
+		http.Error(w, "too many login attempts, please try again later", http.StatusTooManyRequests)
+		return
+	}
 	if user != cfg.user || pass != cfg.pass {
+		loginAttempts.recordFailure(ip)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
 		fmt.Fprint(w, strings.Replace(loginHTML, "<!--ERROR-->", `<p class="error">用户名或密码错误</p>`, 1))
 		return
 	}
+	loginAttempts.reset(ip)
 	token := sessions.create()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "session",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   86400,
 	})
